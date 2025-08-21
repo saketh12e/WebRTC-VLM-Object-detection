@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebRTC Object Detection</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background-color: #000000;
+            color: #ffffff;
+            font-family: Arial, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        
+        .container {
+            text-align: center;
+            max-width: 600px;
+            width: 100%;
+        }
+        
+        h1 {
+            font-size: 2rem;
+            margin-bottom: 1rem;
+            font-weight: normal;
+        }
+        
+        .description {
+            font-size: 1rem;
+            margin-bottom: 2rem;
+            line-height: 1.5;
+        }
+        
+        .qr-section {
+            margin-bottom: 2rem;
+        }
+        
+        .qr-container {
+            background-color: #ffffff;
+            padding: 20px;
+            border-radius: 8px;
+            display: inline-block;
+            margin-bottom: 1rem;
+        }
+        
+        #qrImage {
+            max-width: 256px;
+            height: auto;
+            display: block;
+        }
+        
+        .connection-url {
+            font-size: 0.9rem;
+            margin-top: 1rem;
+            word-break: break-all;
+        }
+        
+        .status {
+            margin-top: 2rem;
+            padding: 10px;
+            border: 1px solid #333;
+            border-radius: 4px;
+        }
+        
+        .status-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+        
+        .status-online { background-color: #00ff00; }
+        .status-offline { background-color: #ff0000; }
+        .status-connecting { background-color: #ffff00; }
+        
+        .refresh-btn {
+            background-color: #333;
+            color: #fff;
+            border: 1px solid #666;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin-top: 1rem;
+        }
+        
+        .refresh-btn:hover {
+            background-color: #555;
+        }
+        
+        .error {
+            color: #ff6666;
+            margin-top: 1rem;
+        }
+        
+        @media (max-width: 768px) {
+            h1 { font-size: 1.5rem; }
+            .description { font-size: 0.9rem; }
+            .qr-container { padding: 15px; }
+            #qrImage { max-width: 200px; }
+        }
+        
+        /* Success popup styles */
+        .popup-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+        
+        .popup {
+            background: #000;
+            border: 2px solid #00ff88;
+            border-radius: 12px;
+            padding: 30px;
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+        }
+        
+        .popup h3 {
+            color: #00ff88;
+            margin-bottom: 15px;
+            font-size: 20px;
+        }
+        
+        .popup p {
+            color: #fff;
+            margin-bottom: 20px;
+            line-height: 1.4;
+        }
+        
+        .popup button {
+            background: #00ff88;
+            color: #000;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            font-weight: 600;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        
+        .loading-spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #333;
+            border-top: 4px solid #00ff88;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1rem auto;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        #loadingPopup .popup h3 {
+            color: #2196F3;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>WebRTC Object Detection</h1>
+        <p class="description">
+            Scan the QR code with your mobile device to start streaming video for real-time object detection.
+        </p>
+        
+        <div class="qr-section">
+            <div class="qr-container">
+                <img id="qrImage" src="" alt="QR Code" style="display: none;">
+                <div id="qrLoading" style="padding: 50px;">Loading QR Code...</div>
+            </div>
+            
+            <div class="connection-url">
+                <strong>Connection URL:</strong> <span id="qrUrl">Loading...</span>
+            </div>
+            
+            <button class="refresh-btn" id="refreshQR">Refresh QR Code</button>
+        </div>
+        
+        <div class="status" id="connectionStatus">
+            <span class="status-dot status-offline" id="statusDot"></span>
+            <span id="statusText">Checking connection...</span>
+        </div>
+        
+        <div id="errorMessage" class="error" style="display: none;"></div>
+    </div>
+    
+    <!-- Loading Popup -->
+    <div id="loadingPopup" class="popup-overlay" style="display: none;">
+        <div class="popup">
+            <div class="loading-spinner"></div>
+            <h3>Connecting to Mobile Device...</h3>
+            <p>Please wait while we establish the camera connection.</p>
+        </div>
+    </div>
+
+    <!-- Success Popup -->
+    <div id="successPopup" class="popup-overlay" style="display: none;">
+        <div class="popup">
+            <h3>✓ Desktop Session Connected Successfully</h3>
+            <p>Camera connection established successfully. Redirecting to live stream...</p>
+            <button onclick="goToStream()">View Stream Now</button>
+        </div>
+    </div>
+    
+    <!-- Confirmation Popup -->
+    <div id="confirmPopup" class="popup-overlay" style="display: none;">
+        <div class="popup">
+            <h3>Mobile device detected</h3>
+            <p>Allow connection?</p>
+            <button onclick="app.acceptConnection()">Accept</button>
+            <button onclick="app.declineConnection()">Decline</button>
+        </div>
+    </div>
+
+    <script>
+        class SimpleWebRTCApp {
+            constructor() {
+                this.socket = null;
+                this.peerConnection = null;
+                this.isConnected = false;
+                this.currentRequestId = null;
+                this.init();
+            }
+            
+            async init() {
+                this.setupEventListeners();
+                await this.connectWebSocket();
+                await this.loadQRCode();
+            }
+            
+            setupEventListeners() {
+                const refreshBtn = document.getElementById('refreshQR');
+                if (refreshBtn) {
+                    refreshBtn.addEventListener('click', () => this.loadQRCode());
+                }
+            }
+            
+            async connectWebSocket() {
+                try {
+                    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    const wsUrl = `${protocol}//${window.location.host}/ws/signaling`;
+                    
+                    this.socket = new WebSocket(wsUrl);
+                    
+                    this.socket.onopen = () => {
+                        // WebSocket connected
+                        this.isConnected = true;
+                        this.updateConnectionStatus('online', 'Connected - Waiting for mobile device');
+                        this.setupWebRTC();
+                    };
+                    
+                    this.socket.onclose = () => {
+                        // WebSocket disconnected - attempt reconnection
+                        this.isConnected = false;
+                        this.updateConnectionStatus('offline', 'Disconnected');
+                        setTimeout(() => this.connectWebSocket(), 3000);
+                    };
+                    
+                    this.socket.onerror = (error) => {
+                        console.error('WebSocket error:', error);
+                        this.updateConnectionStatus('offline', 'Connection Error');
+                    };
+                    
+                    this.socket.onmessage = (event) => {
+                        const message = JSON.parse(event.data);
+                        this.handleSignalingMessage(message);
+                    };
+                    
+                } catch (error) {
+                    console.error('Failed to connect WebSocket:', error);
+                    this.updateConnectionStatus('offline', 'Failed to Connect');
+                }
+            }
+            
+            async loadQRCode() {
+                try {
+                    this.showLoading(true);
+                    this.hideError();
+                    
+                    const response = await fetch('/api/qr-code');
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+                    
+                    const data = await response.json();
+                    
+                    const qrImage = document.getElementById('qrImage');
+                    const qrUrl = document.getElementById('qrUrl');
+                    
+                    if (qrImage && data.qr_code) {
+                        qrImage.src = data.qr_code;
+                        qrImage.style.display = 'block';
+                    }
+                    
+                    if (qrUrl && data.url) {
+                        qrUrl.textContent = data.url;
+                    }
+                    
+                    this.showLoading(false);
+                    
+                } catch (error) {
+                    console.error('Failed to load QR code:', error);
+                    this.showError(`Failed to load QR code: ${error.message}`);
+                    this.showLoading(false);
+                }
+            }
+            
+            showLoading(show) {
+                const loading = document.getElementById('qrLoading');
+                const image = document.getElementById('qrImage');
+                
+                if (loading) {
+                    loading.style.display = show ? 'block' : 'none';
+                }
+                if (image && !show) {
+                    // Only show image if not loading and src is set
+                    image.style.display = image.src ? 'block' : 'none';
+                }
+            }
+            
+            showError(message) {
+                const errorDiv = document.getElementById('errorMessage');
+                if (errorDiv) {
+                    errorDiv.textContent = message;
+                    errorDiv.style.display = 'block';
+                }
+            }
+            
+            hideError() {
+                const errorDiv = document.getElementById('errorMessage');
+                if (errorDiv) {
+                    errorDiv.style.display = 'none';
+                }
+            }
+            
+            setupWebRTC() {
+                this.peerConnection = new RTCPeerConnection({
+                    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                });
+                
+                this.peerConnection.ontrack = (event) => {
+                    console.log('Received remote stream');
+                    this.updateConnectionStatus('online', 'Mobile camera connected');
+                    // Hide loading popup and redirect immediately to stream page
+                    this.hideLoadingPopup();
+                    // Immediate redirect to stream page when video track is received
+                    setTimeout(() => {
+                        this.goToStream();
+                    }, 200); // Very brief delay to ensure UI updates
+                };
+                
+                this.peerConnection.onicecandidate = (event) => {
+                    if (event.candidate) {
+                        this.sendSignalingMessage({
+                            type: 'ice-candidate',
+                            candidate: event.candidate
+                        });
+                    }
+                };
+                
+                this.peerConnection.onconnectionstatechange = () => {
+                    // Monitor connection state
+                    if (this.peerConnection.connectionState === 'connected') {
+                        this.updateConnectionStatus('online', 'Mobile camera streaming');
+                    } else if (this.peerConnection.connectionState === 'disconnected') {
+                        this.updateConnectionStatus('offline', 'Mobile disconnected');
+                    }
+                };
+            }
+            
+            handleSignalingMessage(message) {
+                console.log('Received signaling message:', message.type);
+                
+                switch (message.type) {
+                    case 'offer':
+                        this.handleOffer(message);
+                        break;
+                    case 'ice-candidate':
+                        this.handleIceCandidate(message);
+                        break;
+                    case 'detection-result':
+                        console.log('Detection results:', message.data);
+                        break;
+                    case 'connection_request':
+                        this.currentRequestId = message.request_id;
+                        this.showConfirmPopup();
+                        break;
+                }
+            }
+
+            showConfirmPopup() {
+                document.getElementById('confirmPopup').style.display = 'flex';
+            }
+
+            hideConfirmPopup() {
+                document.getElementById('confirmPopup').style.display = 'none';
+            }
+
+            acceptConnection() {
+                this.hideConfirmPopup();
+                this.sendSignalingMessage({
+                    type: 'accept_connection',
+                    request_id: this.currentRequestId
+                });
+                this.goToStream();
+            }
+
+            declineConnection() {
+                this.hideConfirmPopup();
+                this.sendSignalingMessage({
+                    type: 'decline_connection',
+                    request_id: this.currentRequestId
+                });
+            }
+            
+            async handleOffer(message) {
+                try {
+                    // Show loading popup when mobile device starts connecting
+                    this.showLoadingPopup();
+                    
+                    await this.peerConnection.setRemoteDescription(new RTCSessionDescription(message));
+                    const answer = await this.peerConnection.createAnswer();
+                    await this.peerConnection.setLocalDescription(answer);
+                    
+                    this.sendSignalingMessage({
+                        type: 'answer',
+                        sdp: answer.sdp
+                    });
+                    
+                    this.updateConnectionStatus('connecting', 'Establishing connection...');
+                } catch (error) {
+                    console.error('Error handling offer:', error);
+                    this.hideLoadingPopup();
+                }
+            }
+            
+            async handleIceCandidate(message) {
+                try {
+                    await this.peerConnection.addIceCandidate(new RTCIceCandidate(message.candidate));
+                } catch (error) {
+                    console.error('Error adding ICE candidate:', error);
+                }
+            }
+            
+            sendSignalingMessage(message) {
+                if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+                    this.socket.send(JSON.stringify(message));
+                }
+            }
+            
+            updateConnectionStatus(status, text) {
+                const statusDot = document.getElementById('statusDot');
+                const statusText = document.getElementById('statusText');
+                
+                if (statusDot) {
+                    statusDot.className = `status-dot status-${status}`;
+                }
+                
+                if (statusText) {
+                    statusText.textContent = text;
+                }
+            }
+            
+            showLoadingPopup() {
+                document.getElementById('loadingPopup').style.display = 'flex';
+            }
+            
+            hideLoadingPopup() {
+                document.getElementById('loadingPopup').style.display = 'none';
+            }
+            
+            showSuccessPopup() {
+                document.getElementById('successPopup').style.display = 'flex';
+                // Immediate redirect upon connection
+                setTimeout(() => {
+                    this.goToStream();
+                }, 500); // Very short delay for visual feedback
+            }
+            
+            goToStream() {
+                window.location.href = '/stream';
+            }
+        }
+        
+        // Global function for button onclick
+        function goToStream() {
+            window.location.href = '/stream';
+        }
+        
+        // Initialize app when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            window.app = new SimpleWebRTCApp();
+        });
+    </script>
+</body>
+</html>
